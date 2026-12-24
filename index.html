@@ -103,7 +103,7 @@ th,td{text-align:left;padding:8px 6px 8px 0;border-bottom:1px solid var(--plum2)
 <label for="reps">Reps per set</label><select id="reps"><option>10</option><option selected>20</option><option>50</option></select>
 <label for="speed">Speed</label><select id="speed"><option value="1">Full speed</option><option value="0.75">75%</option><option value="0.5">50%</option></select>
 <label for="when">Landing timing</label><select id="when"><option value="steady">Steady</option><option value="vary">Slight variation</option></select>
-<small>Three even beats, then the landing. Slight variation moves the landing up to 4 frames either way.</small>
+<small>Three even beats, and the drop starts on the fourth. Slight variation moves the drop up to 4 frames either way. The fall always takes the same time for a character.</small>
 <label for="space">Your distance when they land <output id="o-space"></output></label><input type="range" id="space" min="8" max="16" step="1">
 <small>In game units. 15 is about maximum standing grab range.</small>
 
@@ -333,7 +333,7 @@ async function readPack(text){
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   $('istat').textContent=`Added ${add.length} clips: ${who.join(', ')}.`;showSet();idle()}
 function drawClip(r,f){const n=r.clip.lead,step=STEP/r.v;let i;
-  if(f>=1)i=n+Math.floor(f)-1;else{const ms=f*r.fall-r.hold;i=n?Math.max(0,Math.floor(ms/step)):-1}
+  if(f>=1)i=n+Math.floor(f)-1;else{const ms=f*r.fall-r.hold;i=n?n-r.lead+Math.max(0,Math.floor(ms/step)):-1}
   g.fillStyle='#24122b';g.fillRect(0,0,W,H);
   if(i>=0){const b=r.img[Math.min(i,r.img.length-1)],top=78,z=Math.min(W/b.width,(H-top-34)/b.height),w=b.width*z,h=b.height*z,y=top+(H-top-34-h)/2;
     g.save();g.translate(W/2,y);if(r.flip)g.scale(-1,1);g.drawImage(b,-w/2,0,w,h);
@@ -398,7 +398,7 @@ function draw(r,f){ if(r.clip)return drawClip(r,f); // f<1: falling, f>=1: anima
   g.fillStyle='#3a2145';for(let i=-12;i<16;i++){g.fillRect(X(i*10),Y(-1.6),2,H)}
   body(mx,mf,mp,ME);
   let p,alt=0;
-  if(f<1){const u=Math.max(0,f);p=lerp(CLIPS.fall[0][1],LAND,u);alt=(1-u)*16;p=p.slice();p[0]+=alt}
+  if(f<1){const u=Math.max(0,(f*r.fall-r.hold)/(r.fall-r.hold));p=lerp(CLIPS.fall[0][1],LAND,u);alt=(1-u)*16;p=p.slice();p[0]+=alt}
   else p=pose(clipOf(r),ff);
   body(fx,r.face,p,r.lit?LIT:FOE);
   if(f>=1&&ff<9){g.fillStyle=`rgba(255,246,227,${.8-ff*.09})`;for(const k of[-1,1]){g.beginPath();g.arc(X(s+k*(4+ff*.7)),Y(.8),(1+ff*.15)*W/cam.w,0,7);g.fill()}}
@@ -415,15 +415,18 @@ function make(kind){
   if(S.src==='clips'){const all=variants(),ks=[...new Set(all.map(v=>v.kind))];kind=kind&&ks.includes(kind)?kind:pick(ks);
     const of=all.filter(q=>q.kind===kind),asIs=of.filter(q=>q.side==='left'),v=pick(asIs.length?asIs:of), // mirror a clip only when nothing else covers this option
      p=PROFILES[S.prof],s=+S.space,flip=v.side==='right';
-    const roll=v.c.roll?p[v.c.roll]:limit(kind,s,p,p.f)<=limit(kind,s,p,p.b)?p.f:p.b,lead=v.c.lead*STEP/+S.speed,fall=Math.max(lead,landAt()),hold=fall-lead; // a clip that does not say which roll it is gets the stricter one
-    return{kind,clip:v.c,flip,side:'left',s,roll,air:air()&&isRoll(kind),need:limit(kind,s,p,roll,air()),hold,fall,v:+S.speed,t0:0,born:0,done:0}}
+    const roll=v.c.roll?p[v.c.roll]:limit(kind,s,p,p.f)<=limit(kind,s,p,p.b)?p.f:p.b,lead=Math.min(v.c.lead,fallLen()),hold=dropAt(),fall=hold+lead*STEP/+S.speed; // a clip that does not say which roll it is gets the stricter one
+    return{kind,clip:v.c,flip,side:'left',s,roll,air:air()&&isRoll(kind),need:limit(kind,s,p,roll,air()),hold,fall,lead,v:+S.speed,t0:0,born:0,done:0}}
   kind=kind||pick(KINDS);const face=pick([1,-1]),p=PROFILES[S.prof],fwd=(kind==='away')===(face===1),s=+S.space,roll=fwd?p.f:p.b;
-  return{kind,face,s,roll,mirror:false,air:air()&&isRoll(kind),need:limit(kind,s,p,roll,air()),fall:landAt(),v:+S.speed,t0:0,born:0,done:0}}
+  return{kind,face,s,roll,mirror:false,air:air()&&isRoll(kind),need:limit(kind,s,p,roll,air()),...figFall(),v:+S.speed,t0:0,born:0,done:0}}
 function say(a,b=''){$('m1').className='';$('m1').textContent=a;$('m2').textContent=b}
-// Every rep lands on the fourth beat, 20 game frames apart. Slight variation shifts the landing, not the beats.
-const BEAT=20,landAt=()=>(BEAT*3+(S.when==='vary'?Math.floor(Math.random()*9)-4:0))*STEP/+S.speed;
+// The opponent starts to drop on the fourth beat. Beats are 20 game frames apart. Slight variation shifts the drop.
+// Every fall lasts as long as the shortest one among that character's clips, so its length gives nothing away.
+const fallLen=()=>Math.min(...clips.filter(c=>c.prof===S.prof&&c.lead>0).map(c=>c.lead));
+const figFall=()=>{const hold=dropAt();return{hold,fall:hold+BEAT*STEP/+S.speed}};
+const BEAT=20,dropAt=()=>(BEAT*3+(S.when==='vary'?Math.floor(Math.random()*9)-4:0))*STEP/+S.speed;
 function countIn(r,ms){const q=BEAT*STEP/r.v;g.lineWidth=3;g.strokeStyle='#24122b';
-  for(let i=0;i<4;i++){const on=i<3&&ms>=i*q,pop=on?Math.max(0,1-(ms-i*q)/160):0;
+  for(let i=0;i<4;i++){const at=i<3?i*q:r.hold,on=ms>=at,pop=on?Math.max(0,1-(ms-at)/160):0;
     g.beginPath();g.arc(W/2+(i-1.5)*42,H-56,(i===3?13:9)+5*pop,0,7);g.fillStyle=on?'#e23a2e':'#fff6e3';g.fill();g.stroke()}}
 let turn=0;
 function put(r){const me=++turn;free(rep);rep=null;if(!r.clip){rep=r;return}
@@ -432,7 +435,7 @@ const enough=()=>S.src==='fig'||new Set(variants().map(v=>v.kind)).size>1;
 function idle(){turn++;free(rep);rep=null;$('pad').classList.add('idle');$('go').textContent=`Start ${S.reps} reps`;$('score').textContent='';$('ttl').textContent='Tech chase trainer';
   if(!enough()){$('go').textContent=loading.has(S.prof)?'Loading':'Add clips';say(loading.has(S.prof)?'Loading clips':'Add your clips',loading.has(S.prof)?S.prof:`At least two options for ${S.prof}`);$('bar').innerHTML='';$('cap').textContent='';if(W){g.fillStyle='#ffb81c';g.fillRect(0,0,W,H)}return}
   demo()}
-function demo(){const r=make(KINDS[demoN++%4]);r.demo=1;r.v=.5;r.mirror=false;if(r.clip){r.hold=300;r.fall=300+r.clip.lead*STEP*2}else r.fall=500;say(NAMES[r.kind],`Half speed preview: ${S.prof}, ${air()?'aerial':'grab'} mode`);strip(r.kind,r.need);put(r)}
+function demo(){const r=make(KINDS[demoN++%4]);r.demo=1;r.v=.5;r.mirror=false;if(r.clip){r.hold=300;r.fall=300+r.lead*STEP*2}else{r.hold=300;r.fall=300+BEAT*STEP*2}say(NAMES[r.kind],`Half speed preview: ${S.prof}, ${air()?'aerial':'grab'} mode`);strip(r.kind,r.need);put(r)}
 function next(){if(run.n>=+run.reps)return finish();run.n++;put(make());say('','');$('bar').innerHTML='';$('cap').textContent=S.src==='clips'?'Tap when you know the tech.':'You are red. Tap when you know the tech.';mark();hud()}
 function hud(){$('ttl').textContent=run.prof+(run.air?', aerial':', grab');$('score').textContent=`${run.pts} pts  ${run.n}/${run.reps}`}
 function mark(k,c){document.querySelectorAll('.ans').forEach(b=>{b.classList.remove('hit','no');if(b.dataset.k===k)b.classList.add(c)})}
@@ -488,7 +491,7 @@ tx('readonly',m=>m.getAll()).then(a=>{clips.push(...(a||[]));showSet();if(!run)i
 </script>
 <script>
 // Offline copy: sw.js saves every file on the phone, then answers from there
-{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version 9b37b39.';
+{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version 73b31c2.';
 if(!('serviceWorker'in navigator))say('This browser cannot save the app for offline use.');
 else{say('Saving for offline use. Stay online.');
   navigator.serviceWorker.addEventListener('controllerchange',()=>say('Saved. Works without internet.'));
