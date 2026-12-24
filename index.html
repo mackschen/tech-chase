@@ -56,11 +56,12 @@ header h1{font-size:24px;flex:1;white-space:nowrap;overflow:hidden;text-overflow
 #pad button{min-height:clamp(66px,11vh,96px);font-size:26px;touch-action:none}
 #pad .hit{background:var(--sky)}#pad .no{background:var(--red);color:#fff}
 #go{grid-column:1/-1;background:var(--red);color:#fff;font-size:28px}
-#pad.idle .ans,#pad:not(.idle) #go,#pad:not(.idle) #modes,#pad:not(.idle) #puns{display:none}
+#pad.idle .ans,#pad:not(.idle) #go,#pad:not(.idle) #modes,#pad:not(.idle) #puns,#pad:not(.idle) #inv{display:none}
 #modes,#puns{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 #puns{grid-template-columns:repeat(2,minmax(0,1fr))}
 #modes button,#puns button{min-height:52px;padding:6px 4px;font-size:22px;background:var(--plum2);color:var(--paper)}
 #modes button[aria-pressed=true],#puns button[aria-pressed=true]{background:var(--sky);color:var(--plum)}
+#pad #inv{grid-column:1/-1;min-height:44px;padding:4px;font-size:20px;background:var(--plum2);color:var(--paper)}#pad #inv[aria-pressed=true]{background:var(--sky);color:var(--plum)}
 #puns button:disabled{color:var(--soft);opacity:.55}
 </style>
 <div id="tl"><div id="bar"></div><div id="cap"></div></div>
@@ -69,6 +70,7 @@ header h1{font-size:24px;flex:1;white-space:nowrap;overflow:hidden;text-overflow
 <button class="ans" data-k="miss">Missed tech</button><button class="ans" data-k="tip">In place</button>
 <div id="modes" role="group" aria-label="Opponent"></div>
 <div id="puns" role="group" aria-label="Punish on rolls"><button data-p="grab">Grab rolls</button><button data-p="air">Aerial rolls</button></div>
+<button id="inv">Invisible after frame 5</button>
 <button id="go">Start 20 reps</button>
 </div>
 </div>
@@ -100,6 +102,8 @@ th,td{text-align:left;padding:8px 6px 8px 0;border-bottom:1px solid var(--plum2)
 <label for="prof">Opponent</label><select id="prof"></select>
 <label for="pun">Punish on rolls</label><select id="pun"><option value="grab">Grab</option><option value="air">Aerial</option></select>
 <small>Aerial is for Fox and Falco only. In place is a grab in both modes.</small>
+<label for="ghost">Invisible tech</label><select id="ghost"><option value="off">Off</option><option value="on">On</option></select>
+<small>Hides the opponent after frame 5 of the tech until you answer. The yellow flash still shows. Limits and points stay the same.</small>
 <label for="reps">Reps per set</label><select id="reps"><option>10</option><option selected>20</option><option>50</option></select>
 <label for="speed">Speed</label><select id="speed"><option value="1">Full speed</option><option value="0.75">75%</option><option value="0.5">50%</option></select>
 <label for="when">Landing timing</label><select id="when"><option value="steady">Steady</option><option value="vary">Slight variation</option></select>
@@ -196,7 +200,7 @@ function reach(kind,A,s,r,air,ok){const hit=Math.max(A+12,air?33:36),dir=kind===
 globalThis.TC={limit,reach,PROFILES,chase,deadline,falcon,rollX};
 if(typeof document!=='undefined'){
 // ---- settings ----
-const S={src:'fig',prof:'Fox',pun:'grab',reps:'20',speed:'1',when:'steady',space:'15',phone:'100',setup:'62'};
+const S={src:'fig',prof:'Fox',pun:'grab',ghost:'off',reps:'20',speed:'1',when:'steady',space:'15',phone:'100',setup:'62'};
 let hist=[];
 try{Object.assign(S,JSON.parse(localStorage.getItem('tc-set')||'{}'));hist=JSON.parse(localStorage.getItem('tc-hist')||'[]')}catch(e){}
 delete S.side; // old setting: you are always on the left now
@@ -211,18 +215,20 @@ function showSet(){
   for(const b of $('modes').children)b.setAttribute('aria-pressed',b.textContent===S.prof);
   const can=AIRS.includes(S.prof);$('pun').value=air()?'air':'grab';$('pun').disabled=!can;
   for(const b of $('puns').children){b.setAttribute('aria-pressed',(b.dataset.p==='air')===air());b.disabled=b.dataset.p==='air'&&!can}
+  $('inv').setAttribute('aria-pressed',S.ghost==='on');
   showClips();
   const p=PROFILES[S.prof],s=+S.space,d=(k,r)=>limit(k,s,p,r,air()),rng=k=>{const a=d(k,p.f),b=d(k,p.b);return a===b?a:Math.min(a,b)+' to '+Math.max(a,b)};
   $('math').innerHTML=[['Missed tech','Jab reset',d('miss')],['In place','Standing grab',d('tip')],['Tech in',air()?'Aerial':'Turn, dash JC grab',rng('in')],['Tech away',air()?'Aerial':'Dash JC grab',rng('away')]].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
   $('mathnote').textContent=`${S.prof} rolls ${Math.round(p.f[1]*FT)} units forward and ${Math.round(p.b[1]*FT)} backward. With ${S.setup} ms of setup lag, frame ${d('tip')} leaves about ${Math.round(d('tip')*STEP-S.setup)} ms to react to in place.`;
   $('hist').innerHTML=hist.length?'<table><thead><tr><th>Date</th><th>Against</th><th>Points</th></tr></thead><tbody></tbody></table>':'<p>No finished sets yet.</p>';
   const tb=$('hist').querySelector('tbody');
-  if(tb)hist.slice(-10).reverse().forEach(h=>{const tr=tb.insertRow();[h.d,h.p+(h.a?', aerial':'')+(h.v&&h.v!=='1'?` at ${h.v*100}%`:''),`${h.s} of ${h.m}`].forEach(t=>tr.insertCell().textContent=t)});
+  if(tb)hist.slice(-10).reverse().forEach(h=>{const tr=tb.insertRow();[h.d,h.p+(h.a?', aerial':'')+(h.i?', invisible':'')+(h.v&&h.v!=='1'?` at ${h.v*100}%`:''),`${h.s} of ${h.m}`].forEach(t=>tr.insertCell().textContent=t)});
 }
 for(const k in S){const e=$(k);e.value=S[k];e.addEventListener('input',()=>{S[k]=e.value;try{localStorage.setItem('tc-set',JSON.stringify(S))}catch(x){}showSet();if(!run)idle()})}
 // Modes: one per opponent, picked on the main screen
 for(const m of Object.keys(PROFILES)){const b=document.createElement('button');b.textContent=m;b.onclick=()=>{if(run)return;$('prof').value=m;$('prof').dispatchEvent(new Event('input'))};$('modes').append(b)}
 for(const b of $('puns').children)b.onclick=()=>{if(run)return;$('pun').value=b.dataset.p;$('pun').dispatchEvent(new Event('input'))};
+$('inv').onclick=()=>{if(run)return;$('ghost').value=S.ghost==='on'?'off':'on';$('ghost').dispatchEvent(new Event('input'))};
 const gaps=[]; // ms from the tap's own time stamp to this page getting it
 $('flash').addEventListener('pointerdown',e=>{const d=performance.now()-e.timeStamp;$('flash').classList.add('on');
   if(d>=-1&&d<1000){gaps.push(Math.max(0,d));$('gap').textContent=`Gap: ${gaps[gaps.length-1].toFixed(1)} ms. Average of ${gaps.length}: ${(gaps.reduce((a,b)=>a+b,0)/gaps.length).toFixed(1)} ms`}else $('gap').textContent='This browser does not give a usable time stamp.';
@@ -245,7 +251,20 @@ function showClips(){
     if(c.mem){t.textContent+=', included';d.append(t);$('clips').append(d);continue}
     b.onclick=async()=>{try{await tx('readwrite',(m,f)=>{m.delete(c.id);f.delete(c.id)});clips=clips.filter(x=>x!==c);showSet();idle()}catch(e){$('istat').textContent='Could not delete that clip.'}};d.append(t,b);$('clips').append(d)}
 }
-async function loadFrames(r){const a=r.clip.mem||await tx('readonly',(m,f)=>f.get(r.clip.id));if(!a)throw Error('missing');r.img=await Promise.all(a.map(b=>createImageBitmap(new Blob([b],{type:new Uint8Array(b,0,1)[0]===82?'image/webp':'image/jpeg'}))));if(r.clip.flash)r.glow=await createImageBitmap(new Blob([r.clip.flash],{type:'image/webp'}));return r}
+const framesOf=async c=>c.mem||await tx('readonly',(m,f)=>f.get(c.id)),bmp=b=>createImageBitmap(new Blob([b],{type:new Uint8Array(b,0,1)[0]===82?'image/webp':'image/jpeg'}));
+// Invisible tech: the empty stage. The opponent is somewhere else in the first picture and at the end of each roll, so the
+// middle value of those three pictures is the stage without him. One stage per character, the same for every option, so it
+// gives nothing away. Clips you recorded yourself may have a moving camera, so any set holding one gets a plain panel.
+const HIDE=5,stages={};
+function stage(c){const all=clips.filter(q=>q.prof===c.prof),a=all.find(q=>q.move==='left'),b=all.find(q=>q.move==='right');
+  if(!a||!b||!all.every(q=>(q.mem||q.pack)&&q.you===c.you))return null;
+  return stages[a.id+'/'+b.id]??=(async()=>{const l=await framesOf(a),r=await framesOf(b),im=await Promise.all([l[0],l[l.length-1],r[r.length-1]].map(bmp));
+    const e=document.createElement('canvas');e.width=im[0].width;e.height=im[0].height;const x=e.getContext('2d',{willReadFrequently:true});
+    const[p,q,s]=im.map(i=>{x.drawImage(i,0,0,e.width,e.height);i.close();return x.getImageData(0,0,e.width,e.height)});
+    for(let i=0;i<p.data.length;i++){const u=p.data[i],v=q.data[i],w=s.data[i];p.data[i]=Math.max(Math.min(u,v),Math.min(Math.max(u,v),w))}
+    x.putImageData(p,0,0);return e})().catch(()=>null)}
+const hidden=(r,f)=>r.ghost&&!r.done&&f>=HIDE+1;
+async function loadFrames(r){const a=await framesOf(r.clip);if(!a)throw Error('missing');if(r.ghost)r.stage=await stage(r.clip);r.img=await Promise.all(a.map(bmp));if(r.clip.flash)r.glow=await createImageBitmap(new Blob([r.clip.flash],{type:'image/webp'}));return r}
 const free=r=>{if(r&&r.glow){r.glow.close();r.glow=null}if(r&&r.img){r.img.forEach(i=>i.close());r.img=null}};
 // Minimal GIF reader. Calls each(canvas) for every composed frame.
 async function readGif(u,each,max){
@@ -336,7 +355,7 @@ function drawClip(r,f){const n=r.clip.lead,step=STEP/r.v;let i;
   if(f>=1)i=n+Math.floor(f)-1;else{const ms=f*r.fall-r.hold;i=n?n-r.lead+Math.max(0,Math.floor(ms/step)):-1}
   g.fillStyle='#24122b';g.fillRect(0,0,W,H);
   if(i>=0){const b=r.img[Math.min(i,r.img.length-1)],top=78,z=Math.min(W/b.width,(H-top-34)/b.height),w=b.width*z,h=b.height*z,y=top+(H-top-34-h)/2;
-    g.save();g.translate(W/2,y);if(r.flip)g.scale(-1,1);g.drawImage(b,-w/2,0,w,h);
+    g.save();g.translate(W/2,y);if(r.flip)g.scale(-1,1);const no=hidden(r,f);if(!no)g.drawImage(b,-w/2,0,w,h);else if(r.stage)g.drawImage(r.stage,-w/2,0,w,h);
     // The yellow outline fits the last picture only; anything else gets the whole picture tinted
     if(r.lit){if(r.glow&&i>=r.img.length-1)g.drawImage(r.glow,-w/2,0,w,h);else{g.fillStyle='rgba(255,230,0,.55)';g.fillRect(-w/2,0,w,h)}}g.restore()}
   g.fillStyle='#ffb81c';g.fillRect(0,0,W,72);
@@ -389,8 +408,10 @@ function draw(r,f){ if(r.clip)return drawClip(r,f); // f<1: falling, f>=1: anima
     if(ff>=r.A){mx=c.xs[ff]??0;if(!(r.kind==='in'&&ff<=r.A))mf=c.dir;
       mp=ff>=c.g1-6?(r.kind==='miss'||ff>=c.g1-1?GRAB:DASH):r.kind==='tip'?STAND:DASH;
       const q=c.air?(ff-c.g1+9)/9:-1;if(q>=0){mp=STAND;if(q<1.3){mp=KNEE.slice();mp[0]=8+10*Math.sin(q*2.4)}}}}
+  const no=hidden(r,f);if(no&&!r.lt)fx=s; // the camera must not follow a hidden opponent before his flash
   const dist=Math.abs(fx-mx),tw=Math.max(62,dist+26),tx=(fx+mx)/2;
   if(f<1){cam.x=s/2;cam.w=62}else{cam.x+=(tx-cam.x)*.12;cam.w+=(tw-cam.w)*.12}
+  if(no&&r.lit){cam.x=tx;cam.w=tw} // he may have rolled off screen, and the flash is one frame long
   cam.m=r.mirror?-1:1;
   g.clearRect(0,0,W,H);
   g.fillStyle='#ffcd57';g.beginPath();g.arc(W*.5,H*.8,Math.min(W*.42,H*.62),0,7);g.fill();
@@ -400,8 +421,8 @@ function draw(r,f){ if(r.clip)return drawClip(r,f); // f<1: falling, f>=1: anima
   let p,alt=0;
   if(f<1){const u=Math.max(0,(f*r.fall-r.hold)/(r.fall-r.hold));p=lerp(CLIPS.fall[0][1],LAND,u);alt=(1-u)*16;p=p.slice();p[0]+=alt}
   else p=pose(clipOf(r),ff);
-  body(fx,r.face,p,r.lit?LIT:FOE);
-  if(f>=1&&ff<9){g.fillStyle=`rgba(255,246,227,${.8-ff*.09})`;for(const k of[-1,1]){g.beginPath();g.arc(X(s+k*(4+ff*.7)),Y(.8),(1+ff*.15)*W/cam.w,0,7);g.fill()}}
+  if(!no||r.lit)body(fx,r.face,p,r.lit?LIT:FOE);
+  if(!no&&f>=1&&ff<9){g.fillStyle=`rgba(255,246,227,${.8-ff*.09})`;for(const k of[-1,1]){g.beginPath();g.arc(X(s+k*(4+ff*.7)),Y(.8),(1+ff*.15)*W/cam.w,0,7);g.fill()}}
   if(r.act&&r.act.hit&&Math.floor(f)>=r.act.hit){g.strokeStyle='#e23a2e';g.lineWidth=5;g.beginPath();g.arc(X(fx),Y(6),10*W/cam.w,0,7);g.stroke()}
 }
 // ---- timeline strip ----
@@ -416,9 +437,9 @@ function make(kind){
     const of=all.filter(q=>q.kind===kind),asIs=of.filter(q=>q.side==='left'),v=pick(asIs.length?asIs:of), // mirror a clip only when nothing else covers this option
      p=PROFILES[S.prof],s=+S.space,flip=v.side==='right';
     const roll=v.c.roll?p[v.c.roll]:limit(kind,s,p,p.f)<=limit(kind,s,p,p.b)?p.f:p.b,lead=Math.min(v.c.lead,fallLen()),hold=dropAt(),fall=hold+lead*STEP/+S.speed; // a clip that does not say which roll it is gets the stricter one
-    return{kind,clip:v.c,flip,side:'left',s,roll,air:air()&&isRoll(kind),need:limit(kind,s,p,roll,air()),hold,fall,lead,v:+S.speed,t0:0,born:0,done:0}}
+    return{kind,clip:v.c,flip,side:'left',s,roll,air:air()&&isRoll(kind),need:limit(kind,s,p,roll,air()),hold,fall,lead,v:+S.speed,t0:0,born:0,done:0,ghost:S.ghost==='on'}}
   kind=kind||pick(KINDS);const face=pick([1,-1]),p=PROFILES[S.prof],fwd=(kind==='away')===(face===1),s=+S.space,roll=fwd?p.f:p.b;
-  return{kind,face,s,roll,mirror:false,air:air()&&isRoll(kind),need:limit(kind,s,p,roll,air()),...figFall(),v:+S.speed,t0:0,born:0,done:0}}
+  return{kind,face,s,roll,mirror:false,air:air()&&isRoll(kind),need:limit(kind,s,p,roll,air()),...figFall(),v:+S.speed,t0:0,born:0,done:0,ghost:S.ghost==='on'}}
 function say(a,b=''){$('m1').className='';$('m1').textContent=a;$('m2').textContent=b}
 // The opponent starts to drop on the fourth beat. Beats are 20 game frames apart. Slight variation shifts the drop.
 // Every fall lasts as long as the shortest one among that character's clips, so its length gives nothing away.
@@ -439,7 +460,7 @@ function demo(){const r=make(KINDS[demoN++%4]);r.demo=1;r.v=.5;r.mirror=false;if
 function next(){if(run.n>=+run.reps)return finish();run.n++;put(make());say('','');$('bar').innerHTML='';$('cap').textContent=S.src==='clips'?'Tap when you know the tech.':'You are red. Tap when you know the tech.';mark();hud()}
 function hud(){$('ttl').textContent=run.prof+(run.air?', aerial':', grab');$('score').textContent=`${run.pts} pts  ${run.n}/${run.reps}`}
 function mark(k,c){document.querySelectorAll('.ans').forEach(b=>{b.classList.remove('hit','no');if(b.dataset.k===k)b.classList.add(c)})}
-$('go').onclick=()=>{if(!enough()){if(loading.has(S.prof))return;$('open').click();$('src').scrollIntoView();return}run={n:0,pts:0,reps:S.reps,prof:S.prof,air:air(),v:S.speed,log:[]};$('pad').classList.remove('idle');next()};
+$('go').onclick=()=>{if(!enough()){if(loading.has(S.prof))return;$('open').click();$('src').scrollIntoView();return}run={n:0,pts:0,reps:S.reps,prof:S.prof,air:air(),ghost:S.ghost==='on',v:S.speed,log:[]};$('pad').classList.remove('idle');next()};
 document.querySelectorAll('.ans').forEach(b=>{
   b.addEventListener('pointerdown',e=>{e.preventDefault();answer(b.dataset.k,e.timeStamp)});
   b.addEventListener('click',e=>{if(e.detail===0)answer(b.dataset.k,e.timeStamp)})});
@@ -461,7 +482,7 @@ function finish(){
   const m=run.reps*10,L=run.log,by=KINDS.map(k=>{const q=L.filter(l=>l.k===k),r=q.filter(l=>l.a===k);return q.length?`${NAMES[k]} ${q.filter(l=>l.pts===10).length}/${q.length}`:''}).filter(Boolean);
   const wr=L.filter(l=>l.a!==l.k),cnt={};wr.forEach(l=>{const q=l.a?`${NAMES[l.k]} called ${NAMES[l.a].toLowerCase()}`:`${NAMES[l.k]} not answered`;cnt[q]=(cnt[q]||0)+1});
   const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0],d=new Date();
-  hist.push({d:`${d.getMonth()+1}/${d.getDate()}`,p:run.prof,a:run.air?1:0,s:run.pts,m,v:run.v});hist=hist.slice(-50);try{localStorage.setItem('tc-hist',JSON.stringify(hist))}catch(e){}
+  hist.push({d:`${d.getMonth()+1}/${d.getDate()}`,p:run.prof,a:run.air?1:0,i:run.ghost?1:0,s:run.pts,m,v:run.v});hist=hist.slice(-50);try{localStorage.setItem('tc-hist',JSON.stringify(hist))}catch(e){}
   const pts=run.pts;run=null;turn++;free(rep);rep=null;$('pad').classList.add('idle');$('go').textContent='Go again';$('score').textContent='';mark();
   say(`${pts} of ${m}`,`In time: ${by.join(', ')}.${top?` Most missed: ${top[0]}, ${top[1]}×.`:''}`);$('bar').innerHTML='';$('cap').textContent=''}
 // The opponent flashes yellow for one game frame: the last one to press the grab itself (jab on a missed tech), with one
@@ -478,7 +499,7 @@ function tick(t){raf=requestAnimationFrame(tick);
   const f=(t-r.t0)/(STEP/r.v)+1;
   if(run&&!r.done&&f<22&&f>1&&dt>45){run.n--;say('Screen stuttered','That rep does not count');free(rep);rep=null;setTimeout(()=>run&&next(),900);return}
   glow(r,f,t);draw(r,f);
-  if(r.demo){if(f>62)matchMedia('(prefers-reduced-motion:reduce)').matches?(free(rep),rep=null):demo();return}
+  if(r.demo){if(f>(r.ghost?40:62))matchMedia('(prefers-reduced-motion:reduce)').matches?(free(rep),rep=null):demo();return}
   if(slow>40&&!r.done)$('cap').textContent='Running near 30 fps. Turn off Low Power Mode for fair timing.';
   if(!r.done&&f>110){r.done=t;run.log.push({k:r.kind,a:null,A:0,pts:0});say(NAMES[r.kind],'No answer');strip(r.kind,r.need)}
   if(r.done&&t-r.done>1500&&f>46)next()}
@@ -491,7 +512,7 @@ tx('readonly',m=>m.getAll()).then(a=>{clips.push(...(a||[]));showSet();if(!run)i
 </script>
 <script>
 // Offline copy: sw.js saves every file on the phone, then answers from there
-{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version 73b31c2.';
+{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version 9674c3e.';
 if(!('serviceWorker'in navigator))say('This browser cannot save the app for offline use.');
 else{say('Saving for offline use. Stay online.');
   navigator.serviceWorker.addEventListener('controllerchange',()=>say('Saved. Works without internet.'));
