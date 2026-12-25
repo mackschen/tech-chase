@@ -56,19 +56,20 @@ header h1{font-size:24px;flex:1;white-space:nowrap;overflow:hidden;text-overflow
 #pad button{min-height:clamp(66px,11vh,96px);font-size:26px;touch-action:none}
 #pad .hit{background:var(--sky)}#pad .no{background:var(--red);color:#fff}
 #go{grid-column:1/-1;background:var(--red);color:#fff;font-size:28px}
-#pad.idle .ans,#pad:not(.idle) #go,#pad:not(.idle) #modes,#pad:not(.idle) #inv{display:none}
+#pad .aft{min-height:44px;padding:4px;font-size:20px}#pad:not(.over) .aft{display:none}
+#pad.idle .ans,#pad:not(.idle) #go,#pad:not(.idle) #modes,#pad:not(.idle) .tog{display:none}
 #modes{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 #modes button{min-height:52px;padding:6px 4px;font-size:22px;background:var(--plum2);color:var(--paper)}
 #modes button[aria-pressed=true]{background:var(--sky);color:var(--plum)}
-#pad #inv{grid-column:1/-1;min-height:44px;padding:4px;font-size:20px;background:var(--plum2);color:var(--paper)}#pad #inv[aria-pressed=true]{background:var(--sky);color:var(--plum)}
+#pad .tog{min-height:44px;padding:4px;font-size:20px;background:var(--plum2);color:var(--paper)}#pad .tog[aria-pressed=true]{background:var(--sky);color:var(--plum)}
 </style>
 <div id="tl"><div id="bar"></div><div id="cap"></div></div>
 <div id="pad" class="idle">
 <button class="ans" data-k="in">Tech in</button><button class="ans" data-k="away">Tech away</button>
 <button class="ans" data-k="miss">Missed tech</button><button class="ans" data-k="tip">In place</button>
 <div id="modes" role="group" aria-label="Opponent"></div>
-<button id="inv">Invisible after frame 5</button>
-<button id="go">Start 20 reps</button>
+<button id="inv" class="tog">Invisible tech</button><button id="hrd" class="tog">Hard mode</button>
+<button id="prev" class="aft">Previews</button><button id="past" class="aft">History</button><button id="go">Start 20 reps</button>
 </div>
 </div>
 <style>
@@ -91,6 +92,7 @@ th,td{text-align:left;padding:8px 6px 8px 0;border-bottom:1px solid var(--plum2)
 #imp{background:var(--plum2);border-radius:10px;padding:12px;margin-top:12px}#imp select{background:var(--plum)}
 #pv{display:block;width:100%;max-height:45vh;object-fit:contain;background:#000;border-radius:6px}
 .row{display:flex;gap:10px;margin-top:12px}.row button{flex:1}#pname{flex:2;-webkit-user-select:text;user-select:text}#pdel{margin-top:12px}#pname:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+#reps-t td{vertical-align:top;line-height:1.25}#reps-t .bad{color:#ff9d8f}#reps-t th:last-child,#reps-t td:last-child{text-align:right;padding-right:0}
 #clips div{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--plum2);padding:6px 0}#clips span{flex:1}
 </style>
 <dialog id="dlg"><div>
@@ -109,6 +111,8 @@ th,td{text-align:left;padding:8px 6px 8px 0;border-bottom:1px solid var(--plum2)
 <h3>Practice</h3>
 <label for="ghost">Invisible tech</label><select id="ghost"><option value="off">Off</option><option value="on">On</option></select>
 <small>Hides the opponent after frame 5 of the tech until you answer. The yellow flash still shows. Cutoffs and points stay the same.</small>
+<label for="hard">Hard mode</label><select id="hard"><option value="off">Off</option><option value="on">On</option></select>
+<small>A right call after the cutoff scores nothing instead of 5 points.</small>
 <label for="reps">Reps per set</label><select id="reps"><option>10</option><option selected>20</option><option>50</option></select>
 <label for="speed">Speed</label><select id="speed"><option value="1">Full speed</option><option value="0.75">75%</option><option value="0.5">50%</option></select>
 <label for="when">Landing timing</label><select id="when"><option value="steady">Steady</option><option value="vary">Slight variation</option></select>
@@ -154,6 +158,12 @@ th,td{text-align:left;padding:8px 6px 8px 0;border-bottom:1px solid var(--plum2)
 <h3>Past sets on this phone</h3>
 <div id="hist"></div>
 </div></dialog>
+<dialog id="log"><div>
+<div class="top"><h2>History</h2><button id="logx">Done</button></div>
+<p id="log-s"></p>
+<table id="reps-t"><thead><tr><th>#</th><th>Tech</th><th>You tapped</th><th>Frame</th><th>Limit</th><th>Points</th></tr></thead><tbody id="log-b"></tbody></table>
+<p><small>Frame 1 is the landing. Your frame has the lag settings applied. The limit is the last frame for full points.</small></p>
+</div></dialog>
 <script>
 {
 const $=i=>document.getElementById(i), FT=3.048, STEP=1000/60;
@@ -197,7 +207,7 @@ function reach(kind,A,s,r,air,ok){const hit=Math.max(A+12,air?33:36),dir=kind===
 globalThis.TC={reach,PROFILES,chase,falcon,rollX};
 if(typeof document!=='undefined'){
 // ---- settings ----
-const S={src:'fig',prof:'Fox',ghost:'off',reps:'20',speed:'1',when:'steady',space:'15',phone:'100',setup:'62'};
+const S={src:'fig',prof:'Fox',ghost:'off',hard:'off',reps:'20',speed:'1',when:'steady',space:'15',phone:'100',setup:'62'};
 let hist=[];
 try{Object.assign(S,JSON.parse(localStorage.getItem('tc-set')||'{}'));hist=JSON.parse(localStorage.getItem('tc-hist')||'[]')}catch(e){}
 delete S.side; // old setting: you are always on the left now
@@ -224,11 +234,11 @@ function showSet(){
   $('pre').replaceChildren(...(c.n==='Custom'?[...l,c]:l).map(q=>new Option(q.n==='Custom'?'Custom (not saved)':q.n,q.n)));$('pre').value=c.n;
   for(const k of KINDS){$('c-'+k).value=c.v[k];$('o-c-'+k).textContent='Frame '+c.v[k]}
   $('zf').value=c.z;$('pdel').hidden=!mine;
-  $('inv').setAttribute('aria-pressed',S.ghost==='on');
+  $('inv').setAttribute('aria-pressed',S.ghost==='on');$('hrd').setAttribute('aria-pressed',S.hard==='on');
   showClips();
   $('hist').innerHTML=hist.length?'<table><thead><tr><th>Date</th><th>Against</th><th>Points</th></tr></thead><tbody></tbody></table>':'<p>No finished sets yet.</p>';
   const tb=$('hist').querySelector('tbody');
-  if(tb)hist.slice(-10).reverse().forEach(h=>{const tr=tb.insertRow();[h.d,h.p+(h.c?', '+h.c:h.a?', aerial':'')+(h.i?', invisible':'')+(h.v&&h.v!=='1'?` at ${h.v*100}%`:''),`${h.s} of ${h.m}`].forEach(t=>tr.insertCell().textContent=t)});
+  if(tb)hist.slice(-10).reverse().forEach(h=>{const tr=tb.insertRow();[h.d,h.p+(h.c?', '+h.c:h.a?', aerial':'')+(h.i?', invisible':'')+(h.x?', hard':'')+(h.v&&h.v!=='1'?` at ${h.v*100}%`:''),`${h.s} of ${h.m}`].forEach(t=>tr.insertCell().textContent=t)});
 }
 for(const k in S){const e=$(k);e.value=S[k];e.addEventListener('input',()=>{S[k]=e.value;try{localStorage.setItem('tc-set',JSON.stringify(S))}catch(x){}showSet();if(!run)idle()})}
 // Modes: one per opponent, picked on the main screen
@@ -248,6 +258,7 @@ $('psave').onclick=()=>{const n=$('pname').value.trim(),c=cutNow();
 $('pname').addEventListener('keydown',e=>{if(e.key==='Enter')$('psave').click()});
 $('pdel').onclick=()=>{const n=cutNow().n;cuts.mine=cuts.mine.filter(q=>q.p!==S.prof||q.n!==n);cuts.sel[S.prof]={n:'Grab'};keepCuts();$('pstat').textContent=`Deleted ${n}.`;cutsMoved()};
 $('inv').onclick=()=>{if(run)return;$('ghost').value=S.ghost==='on'?'off':'on';$('ghost').dispatchEvent(new Event('input'))};
+$('hrd').onclick=()=>{if(run)return;$('hard').value=S.hard==='on'?'off':'on';$('hard').dispatchEvent(new Event('input'))};
 const gaps=[]; // ms from the tap's own time stamp to this page getting it
 $('flash').addEventListener('pointerdown',e=>{const d=performance.now()-e.timeStamp;$('flash').classList.add('on');
   if(d>=-1&&d<1000){gaps.push(Math.max(0,d));$('gap').textContent=`Gap: ${gaps[gaps.length-1].toFixed(1)} ms. Average of ${gaps.length}: ${(gaps.reduce((a,b)=>a+b,0)/gaps.length).toFixed(1)} ms`}else $('gap').textContent='This browser does not give a usable time stamp.';
@@ -472,14 +483,21 @@ let turn=0;
 function put(r){const me=++turn;free(rep);rep=null;if(!r.clip){rep=r;return}
   loadFrames(r).then(()=>{if(me===turn)rep=r;else free(r)},()=>{if(me!==turn)return;run=null;$('pad').classList.add('idle');say('Clip not found','Delete it in Settings and add it again')})}
 const enough=()=>S.src==='fig'||new Set(variants().map(v=>v.kind)).size>1;
-function idle(){turn++;free(rep);rep=null;$('pad').classList.add('idle');$('go').textContent=`Start ${S.reps} reps`;$('score').textContent='';$('ttl').textContent='Tech chase trainer';
+function idle(){turn++;free(rep);rep=null;$('pad').classList.add('idle');$('pad').classList.remove('over');$('go').textContent=`Start ${S.reps} reps`;$('score').textContent='';$('ttl').textContent='Tech chase trainer';
   if(!enough()){$('go').textContent=loading.has(S.prof)?'Loading':'Add clips';say(loading.has(S.prof)?'Loading clips':'Add your clips',loading.has(S.prof)?S.prof:`At least two options for ${S.prof}`);$('bar').innerHTML='';$('cap').textContent='';if(W){g.fillStyle='#ffb81c';g.fillRect(0,0,W,H)}return}
   demo()}
 function demo(){const r=make(KINDS[demoN++%4]);r.demo=1;r.v=.5;r.mirror=false;if(r.clip){r.hold=300;r.fall=300+r.lead*STEP*2}else{r.hold=300;r.fall=300+BEAT*STEP*2}say(NAMES[r.kind],`Half speed preview: ${S.prof}, ${cutNow().n}`);strip(r.kind,r.need);put(r)}
 function next(){if(run.n>=+run.reps)return finish();run.n++;put(make());say('','');$('bar').innerHTML='';$('cap').textContent=S.src==='clips'?'Tap when you know the tech.':'You are red. Tap when you know the tech.';mark();hud()}
 function hud(){$('ttl').textContent=run.prof+', '+run.pre;$('score').textContent=`${run.pts} pts  ${run.n}/${run.reps}`}
 function mark(k,c){document.querySelectorAll('.ans').forEach(b=>{b.classList.remove('hit','no');if(b.dataset.k===k)b.classList.add(c)})}
-$('go').onclick=()=>{if(!enough()){if(loading.has(S.prof))return;$('open').click();$('src').scrollIntoView();return}run={n:0,pts:0,reps:S.reps,prof:S.prof,pre:cutNow().n,ghost:S.ghost==='on',v:S.speed,log:[]};$('pad').classList.remove('idle');next()};
+$('go').onclick=()=>{if(!enough()){if(loading.has(S.prof))return;$('open').click();$('src').scrollIntoView();return}run={n:0,pts:0,reps:S.reps,prof:S.prof,pre:cutNow().n,ghost:S.ghost==='on',hard:S.hard==='on',v:S.speed,log:[]};$('pad').classList.remove('idle','over');next()};
+$('prev').onclick=()=>{if(!run)idle()}; // shown after a set
+// History: every rep of the set just finished
+function showLog(q){$('log-s').textContent=`${q.prof}, ${q.pre}${q.ghost?', invisible':''}${q.hard?', hard':''}${q.v!=='1'?` at ${q.v*100}%`:''}: ${q.pts} of ${q.reps*10}`;$('log-b').textContent='';
+  q.log.forEach((l,i)=>{const tr=$('log-b').insertRow(),late=l.A-l.n,ok=l.a===l.k,cell=(t,bad,sub)=>{const c=tr.insertCell();c.textContent=t;if(bad)c.className='bad';if(sub){const s=document.createElement('small');s.textContent=sub;c.append(s)}};
+    cell(i+1);cell(NAMES[l.k]);cell(l.a?NAMES[l.a]:'No tap',!ok,l.a&&!ok?'wrong':'');
+    cell(l.a?l.A:'–',l.a&&(l.g||late>0),!l.a?'':l.g?'guess':late>0?`${late} late`:'in time');cell(l.n);cell(l.pts>0?'+'+l.pts:l.pts<0?'−'+-l.pts:'0')})}
+$('past').onclick=()=>{$('log').showModal();$('log').scrollTop=0};$('logx').onclick=()=>$('log').close();
 document.querySelectorAll('.ans').forEach(b=>{
   b.addEventListener('pointerdown',e=>{e.preventDefault();answer(b.dataset.k,e.timeStamp)});
   b.addEventListener('click',e=>{if(e.detail===0)answer(b.dataset.k,e.timeStamp)})});
@@ -493,20 +511,20 @@ function answer(k,ts){
   const now=performance.now(); if(!(ts>now-250&&ts<=now+1))ts=now;           // ignore odd clocks
   // The test pad's figure includes about half a screen refresh that a tap's own timestamp does not.
   const ms=ts-rep.t0-Math.max(0,S.phone-8)+ +S.setup, A=Math.max(1,Math.floor(ms/(STEP/rep.v))+1);
-  const guess=A<firstReal(rep.v),ok=k===rep.kind,fast=ok&&!guess&&A<=rep.need,pts=guess?-5:fast?10:ok?5:0;
-  rep.done=now;rep.A=A;run.pts+=pts;run.log.push({k:rep.kind,a:k,A,pts,g:guess});
+  const guess=A<firstReal(rep.v),ok=k===rep.kind,fast=ok&&!guess&&A<=rep.need,pts=guess?-5:fast?10:ok&&!run.hard?5:0; // hard mode: late is worth nothing
+  rep.done=now;rep.A=A;run.pts+=pts;run.log.push({k:rep.kind,a:k,A,pts,g:guess,n:rep.need});
   if(ok&&!guess&&!rep.clip){rep.act=rep.air?reach(rep.kind,A,rep.s,rep.roll,true,fast):chase(rep.kind,A,rep.s,rep.roll)||(rep.kind==='miss'?{xs:{},dir:1,g1:A+2}:fast?reach(rep.kind,A,rep.s,rep.roll,false,true):falcon(rep.kind,A,rep.kind==='away'?14:3,0));if(!fast)delete rep.act.hit;}
   const over=Math.abs(A-rep.need),n=`${over} frame${over===1?'':'s'}`,verb=rep.kind==='miss'?'Reset':rep.air?'Aerial':'Grab';
   if(guess)say('Guess −5',`${NAMES[rep.kind]}. You tapped on frame ${A}. Before frame ${firstReal(rep.v)} is a guess`);
-  else say(fast?`${verb}! +10`:ok?`${n} late +5`:NAMES[rep.kind],fast?`Frame ${A}, limit ${rep.need}, ${over?n+' to spare':'just in time'}`:ok?`Right call. Frame ${A}, limit ${rep.need} (${Math.round(over*STEP/rep.v)} ms)`:`You called ${NAMES[k].toLowerCase()} on frame ${A}`);
+  else say(fast?`${verb}! +10`:ok?`${n} late +${pts}`:NAMES[rep.kind],fast?`Frame ${A}, limit ${rep.need}, ${over?n+' to spare':'just in time'}`:ok?`Right call. Frame ${A}, limit ${rep.need} (${Math.round(over*STEP/rep.v)} ms)`:`You called ${NAMES[k].toLowerCase()} on frame ${A}`);
   if(guess||ok&&!fast)$('m1').className='late';
   mark(k,ok&&!guess?'hit':'no');strip(rep.kind,rep.need,A);hud()}
 function finish(){
   const m=run.reps*10,L=run.log,by=KINDS.map(k=>{const q=L.filter(l=>l.k===k),r=q.filter(l=>l.a===k);return q.length?`${NAMES[k]} ${q.filter(l=>l.pts===10).length}/${q.length}`:''}).filter(Boolean);
   const gs=L.filter(l=>l.g).length,wr=L.filter(l=>l.a!==l.k&&!l.g),cnt={};wr.forEach(l=>{const q=l.a?`${NAMES[l.k]} called ${NAMES[l.a].toLowerCase()}`:`${NAMES[l.k]} not answered`;cnt[q]=(cnt[q]||0)+1});
   const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0],d=new Date();
-  hist.push({d:`${d.getMonth()+1}/${d.getDate()}`,p:run.prof,c:run.pre,i:run.ghost?1:0,s:run.pts,m,v:run.v});hist=hist.slice(-50);try{localStorage.setItem('tc-hist',JSON.stringify(hist))}catch(e){}
-  const pts=run.pts;run=null;turn++;free(rep);rep=null;$('pad').classList.add('idle');$('go').textContent='Go again';$('score').textContent='';mark();
+  hist.push({d:`${d.getMonth()+1}/${d.getDate()}`,p:run.prof,c:run.pre,i:run.ghost?1:0,x:run.hard?1:0,s:run.pts,m,v:run.v});hist=hist.slice(-50);try{localStorage.setItem('tc-hist',JSON.stringify(hist))}catch(e){}
+  const pts=run.pts;showLog(run);run=null;turn++;free(rep);rep=null;$('pad').classList.add('idle','over');$('go').textContent='Go again';$('score').textContent='';mark();
   say(`${pts} of ${m}`,`In time: ${by.join(', ')}.${gs?` Guesses: ${gs}.`:''}${top?` Most missed: ${top[0]}, ${top[1]}×.`:''}`);$('bar').innerHTML='';$('cap').textContent=''}
 // The opponent flashes yellow for one game frame. In place and missed tech flash on the cutoff. Rolls do too if the preset
 // says so; otherwise they flash on the last frame to press Z, which is later because the dash comes first.
@@ -523,7 +541,7 @@ function tick(t){raf=requestAnimationFrame(tick);
   glow(r,f,t);draw(r,f);
   if(r.demo){if(f>(r.ghost?40:62))matchMedia('(prefers-reduced-motion:reduce)').matches?(free(rep),rep=null):demo();return}
   if(slow>40&&!r.done)$('cap').textContent='Running near 30 fps. Turn off Low Power Mode for fair timing.';
-  if(!r.done&&f>110){r.done=t;run.log.push({k:r.kind,a:null,A:0,pts:0});say(NAMES[r.kind],'No answer');strip(r.kind,r.need)}
+  if(!r.done&&f>110){r.done=t;run.log.push({k:r.kind,a:null,A:0,pts:0,n:r.need});say(NAMES[r.kind],'No answer');strip(r.kind,r.need)}
   if(r.done&&t-r.done>1500&&f>46)next()}
 showSet();idle();raf=requestAnimationFrame(tick);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&run&&rep&&!rep.done){run.n--;turn++;free(rep);rep=null}else if(!document.hidden&&run&&!rep)next()});
@@ -534,7 +552,7 @@ tx('readonly',m=>m.getAll()).then(a=>{clips.push(...(a||[]));showSet();if(!run)i
 </script>
 <script>
 // Offline copy: sw.js saves every file on the phone, then answers from there
-{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version 596f25a.';
+{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version f68b74a.';
 if(!('serviceWorker'in navigator))say('This browser cannot save the app for offline use.');
 else{say('Saving for offline use. Stay online.');
   navigator.serviceWorker.addEventListener('controllerchange',()=>say('Saved. Works without internet.'));
