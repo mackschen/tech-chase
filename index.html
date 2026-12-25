@@ -142,6 +142,8 @@ th,td{text-align:left;padding:8px 6px 8px 0;border-bottom:1px solid var(--plum2)
 <p>Frame 1 is the landing. These are the last frames you can start the punish. The opponent flashes yellow on the last frame to press Z (A for a missed tech), shifted to match your lag settings. In grab mode you dash first on rolls, so the flash comes after your limit to react. In aerial mode the flash on rolls is the limit itself.</p>
 <table><thead><tr><th>Option</th><th>Punish</th><th>Start by</th></tr></thead><tbody id="math"></tbody></table>
 <p id="mathnote"></p>
+<h3>Guesses</h3>
+<p>A tap before frame 15 is too fast to be a reaction, so it costs 5 points even if the call is right. At slower speeds the cutoff is the same length of real time. A tap before the landing still restarts the fall and costs nothing.</p>
 <h3>How the numbers work</h3>
 <p>In place: 26 frames, untouchable for the first 20. Rolls: 40 frames, untouchable for the first 20. Falcon's standing grab connects on frames 7 and 8.</p>
 <p>Set by hand: in place is frame 18 on Fox and Falco, and 19 on Marth and Falcon, who have no frame 1 hitbox or escape. Grabbing tech away is 3 frames tighter than tech in. Aerials are frame 20 on tech in and 21 on tech away, at any distance.</p>
@@ -465,26 +467,30 @@ document.querySelectorAll('.ans').forEach(b=>{
   b.addEventListener('pointerdown',e=>{e.preventDefault();answer(b.dataset.k,e.timeStamp)});
   b.addEventListener('click',e=>{if(e.detail===0)answer(b.dataset.k,e.timeStamp)})});
 document.addEventListener('keydown',e=>{const k={ArrowLeft:'in',ArrowRight:'away',ArrowDown:'miss',ArrowUp:'tip'}[e.key];if(k&&run&&!e.repeat&&!$('dlg').open){e.preventDefault();answer(k,e.timeStamp)}});
+// Taps before this frame are guesses, not reactions, and cost points even when right. It is a fixed length of real time,
+// so it falls on an earlier animation frame at slower speeds.
+const REAL=15,firstReal=v=>Math.round((REAL-1)*v)+1;
 function answer(k,ts){
   if(!run||!rep||rep.done)return;
   if(!rep.t0){rep.born=0;say('Too early','Wait for the landing');return}   // restart this fall
   const now=performance.now(); if(!(ts>now-250&&ts<=now+1))ts=now;           // ignore odd clocks
   // The test pad's figure includes about half a screen refresh that a tap's own timestamp does not.
   const ms=ts-rep.t0-Math.max(0,S.phone-8)+ +S.setup, A=Math.max(1,Math.floor(ms/(STEP/rep.v))+1);
-  const ok=k===rep.kind,fast=ok&&A<=rep.need,pts=fast?10:ok?5:0;
-  rep.done=now;rep.A=A;run.pts+=pts;run.log.push({k:rep.kind,a:k,A,pts});
-  if(ok&&!rep.clip){rep.act=rep.air?reach(rep.kind,A,rep.s,rep.roll,true,fast):chase(rep.kind,A,rep.s,rep.roll)||(rep.kind==='miss'?{xs:{},dir:1,g1:A+2}:fast?reach(rep.kind,A,rep.s,rep.roll,false,true):falcon(rep.kind,A,rep.kind==='away'?14:3,0));if(!fast)delete rep.act.hit;}
+  const guess=A<firstReal(rep.v),ok=k===rep.kind,fast=ok&&!guess&&A<=rep.need,pts=guess?-5:fast?10:ok?5:0;
+  rep.done=now;rep.A=A;run.pts+=pts;run.log.push({k:rep.kind,a:k,A,pts,g:guess});
+  if(ok&&!guess&&!rep.clip){rep.act=rep.air?reach(rep.kind,A,rep.s,rep.roll,true,fast):chase(rep.kind,A,rep.s,rep.roll)||(rep.kind==='miss'?{xs:{},dir:1,g1:A+2}:fast?reach(rep.kind,A,rep.s,rep.roll,false,true):falcon(rep.kind,A,rep.kind==='away'?14:3,0));if(!fast)delete rep.act.hit;}
   const over=Math.abs(A-rep.need),n=`${over} frame${over===1?'':'s'}`,verb=rep.kind==='miss'?'Reset':rep.air?'Aerial':'Grab';
-  say(fast?`${verb}! +10`:ok?`${n} late +5`:NAMES[rep.kind],fast?`Frame ${A}, limit ${rep.need}, ${over?n+' to spare':'just in time'}`:ok?`Right call. Frame ${A}, limit ${rep.need} (${Math.round(over*STEP/rep.v)} ms)`:`You called ${NAMES[k].toLowerCase()} on frame ${A}`);
-  if(ok&&!fast)$('m1').className='late';
-  mark(k,ok?'hit':'no');strip(rep.kind,rep.need,A);hud()}
+  if(guess)say('Guess −5',`${NAMES[rep.kind]}. You tapped on frame ${A}. Before frame ${firstReal(rep.v)} is a guess`);
+  else say(fast?`${verb}! +10`:ok?`${n} late +5`:NAMES[rep.kind],fast?`Frame ${A}, limit ${rep.need}, ${over?n+' to spare':'just in time'}`:ok?`Right call. Frame ${A}, limit ${rep.need} (${Math.round(over*STEP/rep.v)} ms)`:`You called ${NAMES[k].toLowerCase()} on frame ${A}`);
+  if(guess||ok&&!fast)$('m1').className='late';
+  mark(k,ok&&!guess?'hit':'no');strip(rep.kind,rep.need,A);hud()}
 function finish(){
   const m=run.reps*10,L=run.log,by=KINDS.map(k=>{const q=L.filter(l=>l.k===k),r=q.filter(l=>l.a===k);return q.length?`${NAMES[k]} ${q.filter(l=>l.pts===10).length}/${q.length}`:''}).filter(Boolean);
-  const wr=L.filter(l=>l.a!==l.k),cnt={};wr.forEach(l=>{const q=l.a?`${NAMES[l.k]} called ${NAMES[l.a].toLowerCase()}`:`${NAMES[l.k]} not answered`;cnt[q]=(cnt[q]||0)+1});
+  const gs=L.filter(l=>l.g).length,wr=L.filter(l=>l.a!==l.k&&!l.g),cnt={};wr.forEach(l=>{const q=l.a?`${NAMES[l.k]} called ${NAMES[l.a].toLowerCase()}`:`${NAMES[l.k]} not answered`;cnt[q]=(cnt[q]||0)+1});
   const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0],d=new Date();
   hist.push({d:`${d.getMonth()+1}/${d.getDate()}`,p:run.prof,a:run.air?1:0,i:run.ghost?1:0,s:run.pts,m,v:run.v});hist=hist.slice(-50);try{localStorage.setItem('tc-hist',JSON.stringify(hist))}catch(e){}
   const pts=run.pts;run=null;turn++;free(rep);rep=null;$('pad').classList.add('idle');$('go').textContent='Go again';$('score').textContent='';mark();
-  say(`${pts} of ${m}`,`In time: ${by.join(', ')}.${top?` Most missed: ${top[0]}, ${top[1]}×.`:''}`);$('bar').innerHTML='';$('cap').textContent=''}
+  say(`${pts} of ${m}`,`In time: ${by.join(', ')}.${gs?` Guesses: ${gs}.`:''}${top?` Most missed: ${top[0]}, ${top[1]}×.`:''}`);$('bar').innerHTML='';$('cap').textContent=''}
 // The opponent flashes yellow for one game frame: the last one to press the grab itself (jab on a missed tech), with one
 // frame of safety. When grabbing a roll the dash comes first, so this is later than r.need, the last frame to react by.
 // In place, and rolls in aerial mode, flash on r.need itself.
@@ -512,7 +518,7 @@ tx('readonly',m=>m.getAll()).then(a=>{clips.push(...(a||[]));showSet();if(!run)i
 </script>
 <script>
 // Offline copy: sw.js saves every file on the phone, then answers from there
-{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version 9674c3e.';
+{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version cdcff97.';
 if(!('serviceWorker'in navigator))say('This browser cannot save the app for offline use.');
 else{say('Saving for offline use. Stay online.');
   navigator.serviceWorker.addEventListener('controllerchange',()=>say('Saved. Works without internet.'));
