@@ -115,6 +115,8 @@ th,td{text-align:left;padding:8px 6px 8px 0;border-bottom:1px solid var(--plum2)
 <small>A right call after the cutoff scores nothing instead of 5 points.</small>
 <label for="reps">Reps per set</label><select id="reps"><option>10</option><option selected>20</option><option>50</option></select>
 <label for="speed">Speed</label><select id="speed"><option value="1">Full speed</option><option value="0.75">75%</option><option value="0.5">50%</option></select>
+<label for="wait">Time before the drop <output id="o-wait"></output></label><input type="range" id="wait" min="0.5" max="5" step="0.25">
+<small>The four beats spread out to fill this time. At slower speeds it stretches with everything else.</small>
 <label for="when">Landing timing</label><select id="when"><option value="steady">Steady</option><option value="vary">Slight variation</option></select>
 <small>Three even beats, and the drop starts on the fourth. Slight variation moves the drop up to 4 frames either way. The fall always takes the same time for a character.</small>
 <label for="space">Your distance when they land <output id="o-space"></output></label><input type="range" id="space" min="8" max="16" step="1">
@@ -207,7 +209,7 @@ function reach(kind,A,s,r,air,ok){const hit=Math.max(A+12,air?33:36),dir=kind===
 globalThis.TC={reach,PROFILES,chase,falcon,rollX};
 if(typeof document!=='undefined'){
 // ---- settings ----
-const S={src:'fig',prof:'Fox',ghost:'off',hard:'off',reps:'20',speed:'1',when:'steady',space:'15',phone:'100',setup:'62'};
+const S={src:'fig',prof:'Fox',ghost:'off',hard:'off',reps:'20',speed:'1',wait:'1',when:'steady',space:'15',phone:'100',setup:'62'};
 let hist=[];
 try{Object.assign(S,JSON.parse(localStorage.getItem('tc-set')||'{}'));hist=JSON.parse(localStorage.getItem('tc-hist')||'[]')}catch(e){}
 delete S.side; // old setting: you are always on the left now
@@ -229,6 +231,7 @@ let clips=[];const loading=new Set(); // modes whose clips are still on the way
 $('prof').innerHTML=Object.keys(PROFILES).map(p=>`<option>${p}</option>`).join('');
 function showSet(){
   for(const k of['space','phone','setup'])$('o-'+k).textContent=S[k]+(k==='space'?'':' ms');
+  $('o-wait').textContent=(+S.wait).toFixed(2)+' s';
   for(const b of $('modes').children)b.setAttribute('aria-pressed',b.textContent===S.prof);
   const c=cutNow(),l=presets(),mine=cuts.mine.some(q=>q.p===S.prof&&q.n===c.n);
   $('pre').replaceChildren(...(c.n==='Custom'?[...l,c]:l).map(q=>new Option(q.n==='Custom'?'Custom (not saved)':q.n,q.n)));$('pre').value=c.n;
@@ -471,12 +474,12 @@ function make(kind){
   kind=kind||pick(KINDS);const face=pick([1,-1]),p=PROFILES[S.prof],fwd=(kind==='away')===(face===1),s=+S.space,roll=fwd?p.f:p.b;
   return{kind,face,s,roll,mirror:false,air:air()&&isRoll(kind),need:cutNow().v[kind],...figFall(),v:+S.speed,t0:0,born:0,done:0,ghost:S.ghost==='on'}}
 function say(a,b=''){$('m1').className='';$('m1').textContent=a;$('m2').textContent=b}
-// The opponent starts to drop on the fourth beat. Beats are 20 game frames apart. Slight variation shifts the drop.
+// The opponent starts to drop on the fourth beat. The wait setting is the time from the first beat to the drop. Slight variation shifts the drop.
 // Every fall lasts as long as the shortest one among that character's clips, so its length gives nothing away.
 const fallLen=()=>Math.min(...clips.filter(c=>c.prof===S.prof&&c.lead>0).map(c=>c.lead));
 const figFall=()=>{const hold=dropAt();return{hold,fall:hold+BEAT*STEP/+S.speed}};
-const BEAT=20,dropAt=()=>(BEAT*3+(S.when==='vary'?Math.floor(Math.random()*9)-4:0))*STEP/+S.speed;
-function countIn(r,ms){const q=BEAT*STEP/r.v;g.lineWidth=3;g.strokeStyle='#24122b';
+const BEAT=20,waitF=()=>S.wait*60,dropAt=()=>(waitF()+(S.when==='vary'?Math.floor(Math.random()*9)-4:0))*STEP/+S.speed;
+function countIn(r,ms){const q=waitF()/3*STEP/r.v;g.lineWidth=3;g.strokeStyle='#24122b';
   for(let i=0;i<4;i++){const at=i<3?i*q:r.hold,on=ms>=at,pop=on?Math.max(0,1-(ms-at)/160):0;
     g.beginPath();g.arc(W/2+(i-1.5)*42,H-56,(i===3?13:9)+5*pop,0,7);g.fillStyle=on?'#e23a2e':'#fff6e3';g.fill();g.stroke()}}
 let turn=0;
@@ -552,7 +555,7 @@ tx('readonly',m=>m.getAll()).then(a=>{clips.push(...(a||[]));showSet();if(!run)i
 </script>
 <script>
 // Offline copy: sw.js saves every file on the phone, then answers from there
-{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version f68b74a.';
+{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version 08c5aea.';
 if(!('serviceWorker'in navigator))say('This browser cannot save the app for offline use.');
 else{say('Saving for offline use. Stay online.');
   navigator.serviceWorker.addEventListener('controllerchange',()=>say('Saved. Works without internet.'));
