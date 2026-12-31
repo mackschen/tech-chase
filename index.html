@@ -443,7 +443,7 @@ function draw(r,f){ if(r.clip)return drawClip(r,f); // f<1: falling, f>=1: anima
       const q=c.air?(ff-c.g1+9)/9:-1;if(q>=0){mp=STAND;if(q<1.3){mp=KNEE.slice();mp[0]=8+10*Math.sin(q*2.4)}}}}
   const no=hidden(r,f);if(no&&!r.lt)fx=s; // the camera must not follow a hidden opponent before his flash
   const dist=Math.abs(fx-mx),tw=Math.max(62,dist+26),tx=(fx+mx)/2;
-  if(f<1){cam.x=s/2;cam.w=62}else{cam.x+=(tx-cam.x)*.12;cam.w+=(tw-cam.w)*.12}
+  if(f<1){cam.x=s/2;cam.w=62}else if(!r.demo||ff!==r.cf){const e=r.demo?.226:.12;r.cf=ff;cam.x+=(tx-cam.x)*e;cam.w+=(tw-cam.w)*e} // previews: the camera moves once per game frame
   if(no&&r.lit){cam.x=tx;cam.w=tw} // he may have rolled off screen, and the flash is one frame long
   cam.m=r.mirror?-1:1;
   g.clearRect(0,0,W,H);
@@ -538,7 +538,8 @@ function tick(t){raf=requestAnimationFrame(tick);
   const dt=t-last;last=t;if(!W||$('dlg').open||!rep)return;
   if(dt>25&&dt<45)slow++;else if(dt<=25)slow=Math.max(0,slow-2);
   const r=rep;if(!r.born)r.born=t;
-  if(!r.t0){const u=(t-r.born)/r.fall;if(u<1){draw(r,u);if(!r.demo)countIn(r,t-r.born);return}r.t0=t}
+  if(!r.t0){const u=(t-r.born)/r.fall,st=STEP/r.v;if(u<1){draw(r,r.demo&&!r.clip?Math.floor((t-r.born)/st)*st/r.fall:u); // figure previews fall one game frame at a time, not smoothed
+   if(!r.demo)countIn(r,t-r.born);return}r.t0=t}
   const f=(t-r.t0)/(STEP/r.v)+1;
   if(run&&!r.done&&f<22&&f>1&&dt>45){run.n--;say('Screen stuttered','That rep does not count');free(rep);rep=null;setTimeout(()=>run&&next(),900);return}
   glow(r,f,t);draw(r,f);
@@ -555,7 +556,7 @@ tx('readonly',m=>m.getAll()).then(a=>{clips.push(...(a||[]));showSet();if(!run)i
 </script>
 <script>
 // Offline copy: sw.js saves every file on the phone, then answers from there
-{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version 08c5aea.';
+{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version edb14ca.';
 if(!('serviceWorker'in navigator))say('This browser cannot save the app for offline use.');
 else{say('Saving for offline use. Stay online.');
   navigator.serviceWorker.addEventListener('controllerchange',()=>say('Saved. Works without internet.'));
