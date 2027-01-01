@@ -122,6 +122,14 @@ th,td{text-align:left;padding:8px 6px 8px 0;border-bottom:1px solid var(--plum2)
 <label for="space">Your distance when they land <output id="o-space"></output></label><input type="range" id="space" min="8" max="16" step="1">
 <small>In game units, for the built-in figure only. It does not change the cutoffs. 15 is about maximum standing grab range.</small>
 
+<h3>Tech chances</h3>
+<label for="wtip">In place <output id="o-wtip"></output></label><input type="range" id="wtip" min="0" max="100" step="5">
+<label for="waway">Tech away <output id="o-waway"></output></label><input type="range" id="waway" min="0" max="100" step="5">
+<label for="win">Tech in <output id="o-win"></output></label><input type="range" id="win" min="0" max="100" step="5">
+<label for="wmiss">Missed tech <output id="o-wmiss"></output></label><input type="range" id="wmiss" min="0" max="100" step="5">
+<small>Each slider sets how often a tech comes up compared with the others, and the number is its real chance. All the way left turns it off. Same for every opponent.</small>
+<button class="quiet" id="wreset" style="margin-top:12px">Make them equal</button>
+
 <h3>Your own clips</h3>
 <label for="src">Animation</label><select id="src"><option value="fig">Built-in figure</option><option value="clips">My clips</option></select>
 <p id="cstat"></p>
@@ -209,7 +217,7 @@ function reach(kind,A,s,r,air,ok){const hit=Math.max(A+12,air?33:36),dir=kind===
 globalThis.TC={reach,PROFILES,chase,falcon,rollX};
 if(typeof document!=='undefined'){
 // ---- settings ----
-const S={src:'fig',prof:'Fox',ghost:'off',hard:'off',reps:'20',speed:'1',wait:'1',when:'steady',space:'15',phone:'100',setup:'62'};
+const S={wmiss:'50',wtip:'50',win:'50',waway:'50',src:'fig',prof:'Fox',ghost:'off',hard:'off',reps:'20',speed:'1',wait:'1',when:'steady',space:'15',phone:'100',setup:'62'};
 let hist=[];
 try{Object.assign(S,JSON.parse(localStorage.getItem('tc-set')||'{}'));hist=JSON.parse(localStorage.getItem('tc-hist')||'[]')}catch(e){}
 delete S.side; // old setting: you are always on the left now
@@ -232,6 +240,7 @@ $('prof').innerHTML=Object.keys(PROFILES).map(p=>`<option>${p}</option>`).join('
 function showSet(){
   for(const k of['space','phone','setup'])$('o-'+k).textContent=S[k]+(k==='space'?'':' ms');
   $('o-wait').textContent=(+S.wait).toFixed(2)+' s';
+  const od=odds();for(const k of KINDS)$('o-w'+k).textContent=k in od?Math.round(od[k]*100)+'%':loading.has(S.prof)?'':'No clip';
   for(const b of $('modes').children)b.setAttribute('aria-pressed',b.textContent===S.prof);
   const c=cutNow(),l=presets(),mine=cuts.mine.some(q=>q.p===S.prof&&q.n===c.n);
   $('pre').replaceChildren(...(c.n==='Custom'?[...l,c]:l).map(q=>new Option(q.n==='Custom'?'Custom (not saved)':q.n,q.n)));$('pre').value=c.n;
@@ -241,7 +250,7 @@ function showSet(){
   showClips();
   $('hist').innerHTML=hist.length?'<table><thead><tr><th>Date</th><th>Against</th><th>Points</th></tr></thead><tbody></tbody></table>':'<p>No finished sets yet.</p>';
   const tb=$('hist').querySelector('tbody');
-  if(tb)hist.slice(-10).reverse().forEach(h=>{const tr=tb.insertRow();[h.d,h.p+(h.c?', '+h.c:h.a?', aerial':'')+(h.i?', invisible':'')+(h.x?', hard':'')+(h.v&&h.v!=='1'?` at ${h.v*100}%`:''),`${h.s} of ${h.m}`].forEach(t=>tr.insertCell().textContent=t)});
+  if(tb)hist.slice(-10).reverse().forEach(h=>{const tr=tb.insertRow();[h.d,h.p+(h.c?', '+h.c:h.a?', aerial':'')+(h.i?', invisible':'')+(h.x?', hard':'')+(h.o?', custom chances':'')+(h.v&&h.v!=='1'?` at ${h.v*100}%`:''),`${h.s} of ${h.m}`].forEach(t=>tr.insertCell().textContent=t)});
 }
 for(const k in S){const e=$(k);e.value=S[k];e.addEventListener('input',()=>{S[k]=e.value;try{localStorage.setItem('tc-set',JSON.stringify(S))}catch(x){}showSet();if(!run)idle()})}
 // Modes: one per opponent, picked on the main screen
@@ -262,6 +271,7 @@ $('pname').addEventListener('keydown',e=>{if(e.key==='Enter')$('psave').click()}
 $('pdel').onclick=()=>{const n=cutNow().n;cuts.mine=cuts.mine.filter(q=>q.p!==S.prof||q.n!==n);cuts.sel[S.prof]={n:'Grab'};keepCuts();$('pstat').textContent=`Deleted ${n}.`;cutsMoved()};
 $('inv').onclick=()=>{if(run)return;$('ghost').value=S.ghost==='on'?'off':'on';$('ghost').dispatchEvent(new Event('input'))};
 $('hrd').onclick=()=>{if(run)return;$('hard').value=S.hard==='on'?'off':'on';$('hard').dispatchEvent(new Event('input'))};
+$('wreset').onclick=()=>{for(const k of KINDS){$('w'+k).value='50';$('w'+k).dispatchEvent(new Event('input'))}};
 const gaps=[]; // ms from the tap's own time stamp to this page getting it
 $('flash').addEventListener('pointerdown',e=>{const d=performance.now()-e.timeStamp;$('flash').classList.add('on');
   if(d>=-1&&d<1000){gaps.push(Math.max(0,d));$('gap').textContent=`Gap: ${gaps[gaps.length-1].toFixed(1)} ms. Average of ${gaps.length}: ${(gaps.reduce((a,b)=>a+b,0)/gaps.length).toFixed(1)} ms`}else $('gap').textContent='This browser does not give a usable time stamp.';
@@ -276,6 +286,10 @@ db.catch(()=>{});
 const tx=async(mode,fn)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction(['meta','frames'],mode),q=fn(t.objectStore('meta'),t.objectStore('frames'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)})};
 // A clip without Falcon can be used from either side, so one roll gives both a tech in and a tech away
 function variants(){const o=[];for(const c of clips)if(c.prof===S.prof)for(const side of c.you?[c.you]:['left','right'])o.push({c,side,kind:c.move==='miss'||c.move==='tip'?c.move:c.move===side?'in':'away'});return o}
+// Tech chances: each option's slider against the total of the options that can come up. All at 0 counts as equal.
+function odds(){const have=S.src==='fig'?KINDS:variants().map(v=>v.kind),ks=KINDS.filter(k=>have.includes(k)),sum=ks.reduce((a,k)=>a+ +S['w'+k],0);return Object.fromEntries(ks.map(k=>[k,sum?S['w'+k]/sum:1/ks.length]))}
+const even=()=>new Set(Object.values(odds())).size<2;
+function roll(){const o=odds(),ks=Object.keys(o).filter(k=>o[k]>0);let u=Math.random();for(const k of ks)if((u-=o[k])<0)return k;return ks[0]}
 function showClips(){
   const k=new Set(variants().map(v=>v.kind)),miss=KINDS.filter(x=>!k.has(x));
   $('cstat').textContent=S.src==='fig'?'':!miss.length?`${S.prof} clips cover all four options.`:k.size<2?`My clips needs at least two options for ${S.prof}. Still missing: ${miss.map(x=>NAMES[x].toLowerCase()).join(', ')}.`:`Sets will skip ${miss.map(x=>NAMES[x].toLowerCase()).join(' and ')} until you add a clip.`;
@@ -490,13 +504,13 @@ function idle(){turn++;free(rep);rep=null;$('pad').classList.add('idle');$('pad'
   if(!enough()){$('go').textContent=loading.has(S.prof)?'Loading':'Add clips';say(loading.has(S.prof)?'Loading clips':'Add your clips',loading.has(S.prof)?S.prof:`At least two options for ${S.prof}`);$('bar').innerHTML='';$('cap').textContent='';if(W){g.fillStyle='#ffb81c';g.fillRect(0,0,W,H)}return}
   demo()}
 function demo(){const r=make(KINDS[demoN++%4]);r.demo=1;r.v=.5;r.mirror=false;if(r.clip){r.hold=300;r.fall=300+r.lead*STEP*2}else{r.hold=300;r.fall=300+BEAT*STEP*2}say(NAMES[r.kind],`Half speed preview: ${S.prof}, ${cutNow().n}`);strip(r.kind,r.need);put(r)}
-function next(){if(run.n>=+run.reps)return finish();run.n++;put(make());say('','');$('bar').innerHTML='';$('cap').textContent=S.src==='clips'?'Tap when you know the tech.':'You are red. Tap when you know the tech.';mark();hud()}
+function next(){if(run.n>=+run.reps)return finish();run.n++;put(make(roll()));say('','');$('bar').innerHTML='';$('cap').textContent=S.src==='clips'?'Tap when you know the tech.':'You are red. Tap when you know the tech.';mark();hud()}
 function hud(){$('ttl').textContent=run.prof+', '+run.pre;$('score').textContent=`${run.pts} pts  ${run.n}/${run.reps}`}
 function mark(k,c){document.querySelectorAll('.ans').forEach(b=>{b.classList.remove('hit','no');if(b.dataset.k===k)b.classList.add(c)})}
-$('go').onclick=()=>{if(!enough()){if(loading.has(S.prof))return;$('open').click();$('src').scrollIntoView();return}run={n:0,pts:0,reps:S.reps,prof:S.prof,pre:cutNow().n,ghost:S.ghost==='on',hard:S.hard==='on',v:S.speed,log:[]};$('pad').classList.remove('idle','over');next()};
+$('go').onclick=()=>{if(!enough()){if(loading.has(S.prof))return;$('open').click();$('src').scrollIntoView();return}run={n:0,pts:0,reps:S.reps,prof:S.prof,pre:cutNow().n,ghost:S.ghost==='on',hard:S.hard==='on',v:S.speed,o:!even(),log:[]};$('pad').classList.remove('idle','over');next()};
 $('prev').onclick=()=>{if(!run)idle()}; // shown after a set
 // History: every rep of the set just finished
-function showLog(q){$('log-s').textContent=`${q.prof}, ${q.pre}${q.ghost?', invisible':''}${q.hard?', hard':''}${q.v!=='1'?` at ${q.v*100}%`:''}: ${q.pts} of ${q.reps*10}`;$('log-b').textContent='';
+function showLog(q){$('log-s').textContent=`${q.prof}, ${q.pre}${q.ghost?', invisible':''}${q.hard?', hard':''}${q.o?', custom chances':''}${q.v!=='1'?` at ${q.v*100}%`:''}: ${q.pts} of ${q.reps*10}`;$('log-b').textContent='';
   q.log.forEach((l,i)=>{const tr=$('log-b').insertRow(),late=l.A-l.n,ok=l.a===l.k,cell=(t,bad,sub)=>{const c=tr.insertCell();c.textContent=t;if(bad)c.className='bad';if(sub){const s=document.createElement('small');s.textContent=sub;c.append(s)}};
     cell(i+1);cell(NAMES[l.k]);cell(l.a?NAMES[l.a]:'No tap',!ok,l.a&&!ok?'wrong':'');
     cell(l.a?l.A:'–',l.a&&(l.g||late>0),!l.a?'':l.g?'guess':late>0?`${late} late`:'in time');cell(l.n);cell(l.pts>0?'+'+l.pts:l.pts<0?'−'+-l.pts:'0')})}
@@ -526,7 +540,7 @@ function finish(){
   const m=run.reps*10,L=run.log,by=KINDS.map(k=>{const q=L.filter(l=>l.k===k),r=q.filter(l=>l.a===k);return q.length?`${NAMES[k]} ${q.filter(l=>l.pts===10).length}/${q.length}`:''}).filter(Boolean);
   const gs=L.filter(l=>l.g).length,wr=L.filter(l=>l.a!==l.k&&!l.g),cnt={};wr.forEach(l=>{const q=l.a?`${NAMES[l.k]} called ${NAMES[l.a].toLowerCase()}`:`${NAMES[l.k]} not answered`;cnt[q]=(cnt[q]||0)+1});
   const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0],d=new Date();
-  hist.push({d:`${d.getMonth()+1}/${d.getDate()}`,p:run.prof,c:run.pre,i:run.ghost?1:0,x:run.hard?1:0,s:run.pts,m,v:run.v});hist=hist.slice(-50);try{localStorage.setItem('tc-hist',JSON.stringify(hist))}catch(e){}
+  hist.push({d:`${d.getMonth()+1}/${d.getDate()}`,p:run.prof,c:run.pre,i:run.ghost?1:0,x:run.hard?1:0,o:run.o?1:0,s:run.pts,m,v:run.v});hist=hist.slice(-50);try{localStorage.setItem('tc-hist',JSON.stringify(hist))}catch(e){}
   const pts=run.pts;showLog(run);run=null;turn++;free(rep);rep=null;$('pad').classList.add('idle','over');$('go').textContent='Go again';$('score').textContent='';mark();
   say(`${pts} of ${m}`,`In time: ${by.join(', ')}.${gs?` Guesses: ${gs}.`:''}${top?` Most missed: ${top[0]}, ${top[1]}×.`:''}`);$('bar').innerHTML='';$('cap').textContent=''}
 // The opponent flashes yellow for one game frame. In place and missed tech flash on the cutoff. Rolls do too if the preset
@@ -556,7 +570,7 @@ tx('readonly',m=>m.getAll()).then(a=>{clips.push(...(a||[]));showSet();if(!run)i
 </script>
 <script>
 // Offline copy: sw.js saves every file on the phone, then answers from there
-{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version edb14ca.';
+{const o=document.getElementById('off'),say=t=>o.textContent=t+' Version 3a3689b.';
 if(!('serviceWorker'in navigator))say('This browser cannot save the app for offline use.');
 else{say('Saving for offline use. Stay online.');
   navigator.serviceWorker.addEventListener('controllerchange',()=>say('Saved. Works without internet.'));
